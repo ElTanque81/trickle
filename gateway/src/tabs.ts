@@ -200,12 +200,17 @@ export class TabManager {
     } catch (e) {
       throw new HttpError(400, 'invalid_channel', `Could not read channel ${channel}: ${(e as Error).message}`)
     }
-    if (cfg.to !== this.provider) throw new HttpError(400, 'wrong_recipient', `Channel pays ${cfg.to}, not this provider (${this.provider}).`)
+    if (cfg.to !== this.provider)
+      throw new HttpError(400, 'wrong_recipient', `Channel pays ${cfg.to}, not this provider (${this.provider}).`)
     if (cfg.token !== this.config.token.contract)
       throw new HttpError(400, 'wrong_token', `Channel uses token ${cfg.token}; this provider accepts ${this.config.token.contract}.`)
     if (cfg.closeEffectiveAtLedger !== null) throw new HttpError(400, 'channel_closing', 'The funder has started closing this channel.')
     if (cfg.refundWaitingPeriod < this.config.minRefundWaitingPeriod)
-      throw new HttpError(400, 'refund_period_too_short', `Refund waiting period must be at least ${this.config.minRefundWaitingPeriod} ledgers.`)
+      throw new HttpError(
+        400,
+        'refund_period_too_short',
+        `Refund waiting period must be at least ${this.config.minRefundWaitingPeriod} ledgers.`,
+      )
     const state = await getChannelState({ channel, network: this.config.mppNetwork, rpcUrl: this.config.rpcUrl })
     const balance = state.balance
     if (balance <= 0n) throw new HttpError(400, 'channel_empty', 'The channel holds no funds.')

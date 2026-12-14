@@ -76,11 +76,16 @@ try {
     if (e.type === 'payment') payments++
   })
   const s1 = await tab.refresh()
-  log(`answer: ${s1.tokens} tokens, ${payments} vouchers, spent ${formatUnits(BigInt(s1.spent))}, credited ${formatUnits(BigInt(s1.credited))}`)
+  log(
+    `answer: ${s1.tokens} tokens, ${payments} vouchers, spent ${formatUnits(BigInt(s1.spent))}, credited ${formatUnits(BigInt(s1.credited))}`,
+  )
   assert.ok(text.length > 50, 'got an answer')
   assert.ok(payments >= 2, 'paid in several chunks')
   assert.ok(BigInt(s1.credited) >= BigInt(s1.spent), 'never served unpaid tokens')
-  assert.ok(BigInt(s1.credited) - BigInt(s1.spent) <= BigInt(s1.pricePerToken) * BigInt(s1.chunkTokens) * 2n, 'prepaid at most about one chunk ahead')
+  assert.ok(
+    BigInt(s1.credited) - BigInt(s1.spent) <= BigInt(s1.pricePerToken) * BigInt(s1.chunkTokens) * 2n,
+    'prepaid at most two chunks ahead',
+  )
 
   // 4. Kill switch: stop paying after the first payment of the next answer
   let paying = true

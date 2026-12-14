@@ -5,3 +5,4 @@ dist/
 *.log
 test_snapshots/
 .stellar/
+.trickle-sync.tar.gz

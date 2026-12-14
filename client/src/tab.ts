@@ -140,10 +140,14 @@ export class TrickleTab {
     return p
   }
 
-  /** Top up in the background when less than one chunk of credit is left. */
+  /**
+   * Top up in the background, one chunk at a time, whenever less than two
+   * chunks of credit are left. Paying a chunk ahead hides the ~0.3 s it takes
+   * to sign a voucher, so the stream rarely has to wait.
+   */
   private topUpIfLow(onEvent: (e: ChatEvent) => void) {
     if (this.pendingBuy || !this.autoPay() || !this.state) return
-    if (this.available >= this.chunkCost) return
+    if (this.available >= this.chunkCost * 2n) return
     this.pendingBuy = true
     this.buy()
       .then(({ state, ms }) => onEvent({ type: 'payment', credited: BigInt(state.credited), ms }))
@@ -155,50 +159,63 @@ export class TrickleTab {
    * Stream a chat completion, paying as it goes. Calls `onEvent` for every
    * token, meter update and payment; resolves with the full text.
    */
-  async chat(messages: ChatMessage[], onEvent: (e: ChatEvent) => void = () => {}, extra: Record<string, unknown> = {}): Promise<string> {
+  async chat(
+    messages: ChatMessage[],
+    onEvent: (e: ChatEvent) => void = () => {},
+    opts: { signal?: AbortSignal; extra?: Record<string, unknown> } = {},
+  ): Promise<string> {
     if (!this.state) await this.open()
-    if (this.available < this.chunkCost && this.autoPay()) {
-      const { state, ms } = await this.buy()
+    if (this.available < this.chunkCost * 2n && this.autoPay()) {
+      // Start two chunks ahead; topUpIfLow then keeps one chunk in hand.
+      const missing = this.chunkCost * 2n - this.available
+      const tokens = Number((missing + BigInt(this.state!.pricePerToken) - 1n) / BigInt(this.state!.pricePerToken))
+      const { state, ms } = await this.buy(tokens)
       onEvent({ type: 'payment', credited: BigInt(state.credited), ms })
     }
 
     const res = await this.rawFetch(`${this.url}/v1/chat/completions`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', [HEADER_TAB]: this.channel },
-      body: JSON.stringify({ model: 'trickle', stream: true, messages, ...extra }),
+      body: JSON.stringify({ model: 'trickle', stream: true, messages, ...opts.extra }),
+      signal: opts.signal,
     })
     if (!res.ok || !res.body) throw new Error(await errorText(res))
 
     let text = ''
     let finishReason = 'stop'
     let tokens = 0
-    for await (const { event, data } of readSse(res.body)) {
-      if (data === '[DONE]') break
-      const payload = JSON.parse(data)
-      if (event === 'trickle') {
-        const e = payload as TrickleEvent
-        if (e.type === 'meter') {
-          tokens = e.tokens
-          if (this.state) Object.assign(this.state, { spent: e.spent, credited: e.credited, tokens: e.tokens })
-          onEvent({ type: 'meter', tokens: e.tokens, spent: BigInt(e.spent), credited: BigInt(e.credited) })
-          this.topUpIfLow(onEvent)
-        } else if (e.type === 'payment_required') {
-          onEvent({ type: 'paused', needed: BigInt(e.needed) })
-          this.topUpIfLow(onEvent)
-        } else if (e.type === 'resumed') {
-          onEvent({ type: 'resumed' })
-        } else if (e.type === 'stopped') {
-          onEvent({ type: 'stopped', reason: e.reason })
+    try {
+      for await (const { event, data } of readSse(res.body)) {
+        if (data === '[DONE]') break
+        const payload = JSON.parse(data)
+        if (event === 'trickle') {
+          const e = payload as TrickleEvent
+          if (e.type === 'meter') {
+            tokens = e.tokens
+            if (this.state) Object.assign(this.state, { spent: e.spent, credited: e.credited, tokens: e.tokens })
+            onEvent({ type: 'meter', tokens: e.tokens, spent: BigInt(e.spent), credited: BigInt(e.credited) })
+            this.topUpIfLow(onEvent)
+          } else if (e.type === 'payment_required') {
+            onEvent({ type: 'paused', needed: BigInt(e.needed) })
+            this.topUpIfLow(onEvent)
+          } else if (e.type === 'resumed') {
+            onEvent({ type: 'resumed' })
+          } else if (e.type === 'stopped') {
+            onEvent({ type: 'stopped', reason: e.reason })
+          }
+          continue
         }
-        continue
+        const choice = payload.choices?.[0]
+        const delta: string | undefined = choice?.delta?.content
+        if (delta) {
+          text += delta
+          onEvent({ type: 'token', text: delta })
+        }
+        if (choice?.finish_reason) finishReason = choice.finish_reason
       }
-      const choice = payload.choices?.[0]
-      const delta: string | undefined = choice?.delta?.content
-      if (delta) {
-        text += delta
-        onEvent({ type: 'token', text: delta })
-      }
-      if (choice?.finish_reason) finishReason = choice.finish_reason
+    } catch (e) {
+      if (!opts.signal?.aborted) throw e
+      finishReason = 'cancelled'
     }
     await this.buying
     onEvent({ type: 'done', finishReason, tokens })

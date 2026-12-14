@@ -51,19 +51,13 @@ export async function submitSoroban(
   networkPassphrase: string,
 ): Promise<{ hash: string; returnValue?: xdr.ScVal }> {
   const account = await server.getAccount(signer.publicKey)
-  const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase })
-    .addOperation(op)
-    .setTimeout(60)
-    .build()
+  const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase }).addOperation(op).setTimeout(60).build()
   const prepared = await server.prepareTransaction(tx)
   await signer.sign(prepared)
   return sendAndWait(server, prepared)
 }
 
-export async function sendAndWait(
-  server: rpc.Server,
-  tx: Transaction,
-): Promise<{ hash: string; returnValue?: xdr.ScVal }> {
+export async function sendAndWait(server: rpc.Server, tx: Transaction): Promise<{ hash: string; returnValue?: xdr.ScVal }> {
   const sent = await server.sendTransaction(tx)
   if (sent.status === 'ERROR') {
     throw new Error(`Transaction rejected: ${sent.errorResult?.result().switch().name ?? 'unknown error'}`)
@@ -154,10 +148,12 @@ export async function readChannelConfig(server: rpc.Server, channel: string): Pr
   const entry = await server.getContractData(channel, xdr.ScVal.scvLedgerKeyContractInstance(), rpc.Durability.Persistent)
   const storage = entry.val.contractData().val().instance().storage() ?? []
   const get = (name: string): xdr.ScVal | undefined =>
-    storage.find((e) => {
-      const k = e.key()
-      return k.switch().name === 'scvVec' && k.vec()?.[0]?.sym?.().toString() === name
-    })?.val()
+    storage
+      .find((e) => {
+        const k = e.key()
+        return k.switch().name === 'scvVec' && k.vec()?.[0]?.sym?.().toString() === name
+      })
+      ?.val()
   const need = (name: string) => {
     const v = get(name)
     if (!v) throw new Error(`Channel ${channel} has no ${name}; is it a one-way-channel contract?`)

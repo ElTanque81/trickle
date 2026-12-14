@@ -21,7 +21,15 @@ type Emit = {
 }
 
 /** Runs the metered generation loop. Returns why it finished. */
-async function generate(tab: Tab, manager: TabManager, model: Model, config: Config, messages: ChatMessage[], emit: Emit, signal: AbortSignal) {
+async function generate(
+  tab: Tab,
+  manager: TabManager,
+  model: Model,
+  config: Config,
+  messages: ChatMessage[],
+  emit: Emit,
+  signal: AbortSignal,
+) {
   const chunkCost = tab.chunkCost()
   const price = tab.chunkCost(1)
   const ac = new AbortController()
@@ -35,10 +43,16 @@ async function generate(tab: Tab, manager: TabManager, model: Model, config: Con
     for await (const token of model.stream(messages, ac.signal)) {
       if (inChunk === 0) {
         if (tab.available < chunkCost) {
-          emit.trickle({ type: 'payment_required', needed: (chunkCost - tab.available).toString(), chunkTokens: config.chunkTokens, waitMs: config.paymentTimeoutMs })
+          emit.trickle({
+            type: 'payment_required',
+            needed: (chunkCost - tab.available).toString(),
+            chunkTokens: config.chunkTokens,
+            waitMs: config.paymentTimeoutMs,
+          })
           const ok = await tab.waitForCredit(chunkCost, config.paymentTimeoutMs)
           if (!ok) {
-            const reason = tab.status !== 'open' ? 'tab_closed' : tab.credited + chunkCost > tab.channelBalance ? 'channel_empty' : 'payment_timeout'
+            const reason =
+              tab.status !== 'open' ? 'tab_closed' : tab.credited + chunkCost > tab.channelBalance ? 'channel_empty' : 'payment_timeout'
             emit.trickle({ type: 'stopped', reason })
             finish = 'payment_required'
             ac.abort()
@@ -75,7 +89,14 @@ export async function handleChat(request: Request, manager: TabManager, model: M
   const id = `chatcmpl-${randomUUID()}`
   const created = Math.floor(Date.now() / 1000)
   const chunk = (delta: Record<string, string>, finish: string | null, extra: object = {}) =>
-    JSON.stringify({ id, object: 'chat.completion.chunk', created, model: model.name, choices: [{ index: 0, delta, finish_reason: finish }], ...extra })
+    JSON.stringify({
+      id,
+      object: 'chat.completion.chunk',
+      created,
+      model: model.name,
+      choices: [{ index: 0, delta, finish_reason: finish }],
+      ...extra,
+    })
 
   // One stream at a time per tab.
   let release!: () => void

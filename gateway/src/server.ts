@@ -18,7 +18,8 @@ app.use(
   '*',
   cors({
     origin: config.corsOrigin,
-    allowHeaders: ['content-type', 'authorization', 'x-trickle-tab'],
+    // allowHeaders is left empty so the requested headers are reflected: the MPP
+    // client adds its own payment headers.
     exposeHeaders: ['www-authenticate', 'payment-receipt'],
   }),
 )
@@ -52,7 +53,10 @@ app.get('/health', (c) => c.json({ ok: true }))
 app.get('/v1/provider', (c) => c.json(info()))
 app.get('/v1/provider/stats', async (c) => c.json(await manager.stats()))
 app.get('/v1/models', (c) =>
-  c.json({ object: 'list', data: [{ id: model.name, object: 'model', owned_by: config.name, trickle_price_per_1k_tokens: config.pricePer1k }] }),
+  c.json({
+    object: 'list',
+    data: [{ id: model.name, object: 'model', owned_by: config.name, trickle_price_per_1k_tokens: config.pricePer1k }],
+  }),
 )
 
 app.post('/v1/tabs', async (c) => {
@@ -64,7 +68,9 @@ app.post('/v1/tabs', async (c) => {
 
 app.get('/v1/tabs/:channel', (c) => c.json(manager.get(c.req.param('channel')).view(manager.provider, config.token.contract)))
 
-app.post('/v1/tabs/:channel/credit', (c) => manager.credit(c.req.raw, c.req.param('channel'), Number(c.req.query('tokens') ?? config.chunkTokens)))
+app.post('/v1/tabs/:channel/credit', (c) =>
+  manager.credit(c.req.raw, c.req.param('channel'), Number(c.req.query('tokens') ?? config.chunkTokens)),
+)
 
 app.post('/v1/tabs/:channel/close', async (c) => {
   const tab = await manager.close(c.req.param('channel'))
@@ -94,7 +100,11 @@ app.post('/v1/faucet', async (c) => {
   }
   faucetLog.set(address, Date.now())
   const issuer = Keypair.fromSecret(config.issuerSecret)
-  const op = new Contract(config.token.contract).call('mint', Address.fromString(address).toScVal(), nativeToScVal(FAUCET_AMOUNT, { type: 'i128' }))
+  const op = new Contract(config.token.contract).call(
+    'mint',
+    Address.fromString(address).toScVal(),
+    nativeToScVal(FAUCET_AMOUNT, { type: 'i128' }),
+  )
   const { hash } = await submitSoroban(server, keypairSigner(issuer), op, config.networkPassphrase)
   return c.json({ amount: formatUnits(FAUCET_AMOUNT), token: config.token.code, tx: hash })
 })
