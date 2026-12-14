@@ -1,0 +1,27 @@
+{
+  "name": "@trickle/gateway",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/server.ts",
+    "dev": "tsx watch src/server.ts",
+    "test": "tsx --test test/*.test.ts",
+    "e2e": "tsx test/e2e.ts",
+    "typecheck": "tsc -p .",
+    "setup": "tsx scripts/setup.ts"
+  },
+  "dependencies": {
+    "@hono/node-server": "^1.19.0",
+    "@stellar/mpp": "0.7.1",
+    "@stellar/stellar-sdk": "16.4.1",
+    "@trickle/client": "0.1.0",
+    "hono": "^4.10.0",
+    "mppx": "0.6.31",
+    "viem": "^2.51.0"
+  },
+  "devDependencies": {
+    "tsx": "^4.20.0",
+    "@types/node": "^22.18.0"
+  }
+}

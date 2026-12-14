@@ -1,0 +1,35 @@
+{
+  "name": "trickle",
+  "private": true,
+  "description": "Pay AI by the token, not the month. A pay-per-token AI gateway on Stellar.",
+  "license": "MIT",
+  "workspaces": [
+    "client",
+    "gateway",
+    "web",
+    "agent"
+  ],
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "gateway": "npm run start -w gateway",
+    "web": "npm run dev -w web",
+    "agent": "npm run start -w agent --",
+    "demo": "concurrently -n gateway,web -c cyan,magenta \"npm run gateway\" \"npm run web\"",
+    "test": "npm run test --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "e2e": "npm run e2e -w gateway",
+    "setup": "npm run setup -w gateway --"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.0",
+    "typescript": "^5.9.0"
+  },
+  "overrides": {
+    "axios": "^1.16.1"
+  },
+  "dependencies": {
+    "@stellar/stellar-sdk": "16.4.1"
+  }
+}

@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0B1026"/><stop offset="1" stop-color="#161B3D"/>
+    </linearGradient>
+    <linearGradient id="drop" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7CF5D2"/><stop offset="1" stop-color="#3B82F6"/>
+    </linearGradient>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="10" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <!-- token stream falling into the drop -->
+  <g fill="#7CF5D2">
+    <rect x="244" y="62" width="24" height="24" rx="6" opacity="0.35"/>
+    <rect x="246" y="104" width="20" height="20" rx="5" opacity="0.6"/>
+    <rect x="248" y="140" width="16" height="16" rx="4" opacity="0.85"/>
+  </g>
+  <!-- drop -->
+  <path filter="url(#glow)" fill="url(#drop)"
+        d="M256 176 C256 176 160 282 160 342 C160 397 203 440 256 440 C309 440 352 397 352 342 C352 282 256 176 256 176 Z"/>
+  <!-- meter ticks inside drop -->
+  <g stroke="#0B1026" stroke-width="12" stroke-linecap="round" opacity="0.9">
+    <line x1="214" y1="372" x2="214" y2="352"/>
+    <line x1="242" y1="372" x2="242" y2="330"/>
+    <line x1="270" y1="372" x2="270" y2="310"/>
+    <line x1="298" y1="372" x2="298" y2="340"/>
+  </g>
+</svg>
