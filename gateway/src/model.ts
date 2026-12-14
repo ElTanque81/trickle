@@ -46,9 +46,7 @@ const GENERIC =
 export function mockReply(messages: ChatMessage[]): string {
   const last = [...messages].reverse().find((m) => m.role === 'user')?.content ?? ''
   const topic = TOPICS.find(([re]) => re.test(last))?.[1] ?? GENERIC
-  const q = last.trim().replace(/\s+/g, ' ').slice(0, 80)
-  const opener = q ? `You asked: "${q}${last.length > 80 ? '…' : ''}". ` : ''
-  return `${opener}${topic} ${GENERIC.split('. ').slice(1, 3).join('. ')}.`
+  return `${topic} ${GENERIC.split('. ').slice(1, 3).join('. ')}.`
 }
 
 export class MockModel implements Model {
