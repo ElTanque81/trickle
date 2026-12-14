@@ -10,6 +10,8 @@
     "typecheck": "tsc -p ."
   },
   "dependencies": {
+    "@fontsource-variable/bricolage-grotesque": "^5.3.2",
+    "@fontsource/figtree": "^5.3.1",
     "@stellar/mpp": "0.7.1",
     "@stellar/stellar-sdk": "16.4.1",
     "@trickle/client": "0.1.0",

@@ -6,6 +6,8 @@ A pay-per-token AI gateway on Stellar: every streamed token is paid live over an
 
 <p align="center">Built for <a href="https://dorahacks.io/hackathon/stellar-hacks-full-orbit/detail">Stellar Hacks: Full Orbit</a> · runs on Stellar testnet (Protocol 30)</p>
 
+<p align="center"><img src="assets/cover.png" alt="Trickle: chat on the left, the rolling payment meter on the right"></p>
+
 ---
 
 ## What it does
@@ -24,6 +26,14 @@ AI is sold by the month but used by the token. Trickle lets people and AI agents
 | **Who it is for** | Occasional AI users who don't want a subscription · AI agents that can't hold a card · independent model hosts and GPU resellers who want to be paid as they serve · app developers who want metered AI without building billing |
 | **Drop-in** | OpenAI-compatible `/v1/chat/completions`; a built-in mock model needs no API key, and any OpenAI-compatible model (Ollama, LM Studio, vLLM, OpenRouter) plugs in with one env var |
 | **Two languages** | The web app is available in English and German |
+
+## Screenshots
+
+| Chat with the live meter | Kill switch: payments off, stream stopped |
+|---|---|
+| ![Chat with the meter](assets/screenshots/chat-meter.png) | ![Kill switch](assets/screenshots/kill-switch.png) |
+| **Settled on-chain, rest refunded** | **Provider dashboard with on-chain receipts** |
+| ![Settlement](assets/screenshots/settled.png) | ![Provider dashboard](assets/screenshots/provider-dashboard.png) |
 
 ## How it works
 
