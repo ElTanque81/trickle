@@ -19,6 +19,8 @@ type Deployment = {
   receipts: string
   channelWasmHash: string
   vaultWasmHash: string
+  channelFactory: string
+  smartAccount: { accountWasmHash: string; webauthnVerifier: string }
 }
 
 export const deployment: Deployment = JSON.parse(readFileSync(resolve(ROOT, 'deployments/testnet.json'), 'utf8'))
@@ -50,6 +52,11 @@ export const config = {
   receipts: env('RECEIPTS_CONTRACT', deployment.receipts),
   channelWasmHash: deployment.channelWasmHash,
   vaultWasmHash: deployment.vaultWasmHash,
+  channelFactory: env('CHANNEL_FACTORY', deployment.channelFactory),
+  smartAccount: deployment.smartAccount,
+  /** Pays fees for passkey wallets. Defaults to the provider account. */
+  sponsor: Keypair.fromSecret(env('SPONSOR_SECRET', providerSecret)),
+  maxSponsoredFeeStroops: Number(env('MAX_SPONSORED_FEE_STROOPS', '5000000')),
   pricePer1k,
   /** Base units per AI token, rounded up so 1k tokens never cost less than the list price. */
   pricePerToken: (parseUnits(pricePer1k) + 999n) / 1000n,

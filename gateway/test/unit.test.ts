@@ -87,3 +87,30 @@ test('session digests change with content', () => {
   tab.serve('hello', 1)
   assert.notEqual(tab.digests().output.toString('hex'), a)
 })
+
+test('relay sponsors only factory opens to this provider and smart-account deploys', async () => {
+  const { Address, Contract, Keypair, StrKey, nativeToScVal, xdr } = await import('@stellar/stellar-sdk')
+  const { rejectReason } = await import('../src/relay.js')
+  const factory = StrKey.encodeContract(Buffer.alloc(32, 1))
+  const provider = Keypair.random().publicKey()
+  const cfg = { channelFactory: factory, accountWasmHash: 'ab'.repeat(32), provider }
+  const open = (to: string, target = factory, fn = 'open') =>
+    new Contract(target)
+      .call(
+        fn,
+        xdr.ScVal.scvBytes(Buffer.alloc(32)),
+        Address.fromString(factory).toScVal(),
+        Address.fromString(provider).toScVal(),
+        xdr.ScVal.scvBytes(Buffer.alloc(32)),
+        Address.fromString(to).toScVal(),
+        nativeToScVal(1n, { type: 'i128' }),
+        nativeToScVal(120, { type: 'u32' }),
+      )
+      .body()
+      .invokeHostFunctionOp()
+      .hostFunction()
+  assert.equal(rejectReason(open(provider), cfg), null)
+  assert.match(rejectReason(open(Keypair.random().publicKey()), cfg)!, /pay this provider/)
+  assert.match(rejectReason(open(provider, StrKey.encodeContract(Buffer.alloc(32, 2))), cfg)!, /open\(\)/)
+  assert.match(rejectReason(open(provider, factory, 'close'), cfg)!, /open\(\)/)
+})

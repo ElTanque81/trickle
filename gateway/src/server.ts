@@ -7,6 +7,7 @@ import { config, deployment } from './config.js'
 import { createModel } from './model.js'
 import { HttpError, TabManager } from './tabs.js'
 import { handleChat } from './chat.js'
+import { relay } from './relay.js'
 
 const manager = new TabManager(config)
 const model = createModel(config.model)
@@ -43,6 +44,9 @@ const info = (): ProviderInfo => ({
   channelWasmHash: config.channelWasmHash,
   receipts: config.receipts,
   vaultWasmHash: config.vaultWasmHash,
+  channelFactory: config.channelFactory,
+  smartAccount: config.smartAccount,
+  sponsor: config.sponsor.publicKey(),
   network: deployment.network,
   rpcUrl: config.rpcUrl,
   networkPassphrase: config.networkPassphrase,
@@ -78,6 +82,29 @@ app.post('/v1/tabs/:channel/close', async (c) => {
 })
 
 app.post('/v1/chat/completions', (c) => handleChat(c.req.raw, manager, model, config))
+
+// ----- Fee sponsoring for passkey wallets (smart-account-kit relayer protocol) -----
+
+const relayLog = new Map<string, number[]>()
+
+app.post('/v1/relay', async (c) => {
+  const ip = c.req.header('x-forwarded-for') ?? 'local'
+  const now = Date.now()
+  const recent = (relayLog.get(ip) ?? []).filter((t) => now - t < 60_000)
+  if (recent.length >= 20)
+    return c.json({ success: false, errorCode: 'POOL_CAPACITY', error: 'Too many sponsored transactions; wait a minute.' }, 429)
+  relayLog.set(ip, [...recent, now])
+  const result = await relay(await c.req.json().catch(() => null), {
+    server,
+    sponsor: config.sponsor,
+    networkPassphrase: config.networkPassphrase,
+    channelFactory: config.channelFactory,
+    accountWasmHash: config.smartAccount.accountWasmHash,
+    provider: config.provider.publicKey(),
+    maxFeeStroops: config.maxSponsoredFeeStroops,
+  })
+  return c.json(result, result.success ? 200 : 400)
+})
 
 // ----- Testnet faucet for the demo token -----
 

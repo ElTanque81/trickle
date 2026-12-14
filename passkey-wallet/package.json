@@ -1,0 +1,17 @@
+{
+  "name": "trickle-passkey-wallet",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Isolated browser bundle of smart-account-kit (Stellar SDK 17) for the Trickle web app, which itself uses SDK 16 for MPP.",
+  "scripts": {
+    "build": "esbuild src/index.ts --bundle --format=esm --platform=browser --target=es2022 --minify --inject:src/shims.ts --define:global=globalThis --outfile=../web/public/vendor/passkey-wallet.js"
+  },
+  "dependencies": {
+    "smart-account-kit": "0.11.1",
+    "buffer": "^6.0.3"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  }
+}

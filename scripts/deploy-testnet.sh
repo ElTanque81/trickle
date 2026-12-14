@@ -3,6 +3,7 @@
 # addresses to deployments/testnet.json.
 #
 #   - one-way-channel wasm (uploaded; channels are deployed per session)
+#   - channel factory (opens channels for smart-account funders)
 #   - trickle-receipts contract
 #   - trickle-vault wasm (uploaded; vaults are deployed per agent)
 #   - TUSD, a test dollar (classic asset + its Stellar Asset Contract)
@@ -28,6 +29,9 @@ echo "== Uploading channel and vault wasm"
 CHANNEL_WASM=$(stellar contract upload --wasm target/wasm32v1-none/release/channel.wasm --source "$ADMIN" --network $NET)
 VAULT_WASM=$(stellar contract upload --wasm target/wasm32v1-none/release/trickle_vault.wasm --source "$ADMIN" --network $NET)
 
+echo "== Deploying the channel factory (vendored, used for sponsored passkey deposits)"
+FACTORY=$(stellar contract deploy --wasm target/wasm32v1-none/release/channel_factory.wasm --source "$ADMIN" --network $NET -- --admin "$ADMIN" --wasm_hash "$CHANNEL_WASM")
+
 echo "== Deploying trickle-receipts"
 RECEIPTS=$(stellar contract deploy --wasm target/wasm32v1-none/release/trickle_receipts.wasm --source "$ADMIN" --network $NET)
 
@@ -49,7 +53,12 @@ cat > deployments/testnet.json <<EOF
   "token": { "code": "TUSD", "issuer": "$ADMIN_ADDR", "contract": "$TUSD", "decimals": 7 },
   "receipts": "$RECEIPTS",
   "channelWasmHash": "$CHANNEL_WASM",
-  "vaultWasmHash": "$VAULT_WASM"
+  "vaultWasmHash": "$VAULT_WASM",
+  "channelFactory": "$FACTORY",
+  "smartAccount": {
+    "accountWasmHash": "c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1",
+    "webauthnVerifier": "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F"
+  }
 }
 EOF
 cat deployments/testnet.json

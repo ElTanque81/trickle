@@ -12,7 +12,7 @@
  */
 import assert from 'node:assert/strict'
 import { serve } from '@hono/node-server'
-import { Keypair, nativeToScVal, rpc } from '@stellar/stellar-sdk'
+import { Keypair, authorizeEntry, nativeToScVal, rpc, xdr } from '@stellar/stellar-sdk'
 import {
   TESTNET,
   TrickleTab,
@@ -25,6 +25,9 @@ import {
   rawPublicKey,
   simulateRead,
   tokenBalance,
+  authEntryAddress,
+  prepareOpenViaFactory,
+  relaySubmit,
   type ProviderInfo,
 } from '@trickle/client'
 
@@ -131,6 +134,42 @@ try {
   assert.equal(receipt.funder, buyer.publicKey())
   assert.equal(BigInt(receipt.amount), paid)
   log(`on-chain receipt: ${receipt.tokens} tokens, ${formatUnits(BigInt(receipt.amount))} TUSD`)
+  // 6. Sponsored open through the channel factory (the passkey-wallet path):
+  //    the funder only signs an auth entry, the gateway pays the fee.
+  const prepared = await prepareOpenViaFactory({
+    server,
+    networkPassphrase: TESTNET.networkPassphrase,
+    factory: info.channelFactory,
+    token: info.token.contract,
+    funder: buyer.publicKey(),
+    commitmentKey: rawPublicKey(buyer),
+    provider: info.provider,
+    amount: parseUnits('0.5'),
+    refundWaitingPeriod: 120,
+    simulationSource: info.sponsor,
+  })
+  const latest = (await server.getLatestLedger()).sequence
+  const signedAuth = await Promise.all(
+    prepared.auth.map(async (a) =>
+      authEntryAddress(a) === buyer.publicKey()
+        ? (await authorizeEntry(xdr.SorobanAuthorizationEntry.fromXDR(a, 'base64'), buyer, latest + 100, TESTNET.networkPassphrase)).toXDR(
+            'base64',
+          )
+        : a,
+    ),
+  )
+  const relayHash = await relaySubmit(`${url}/v1/relay`, prepared.func, signedAuth)
+  log(`sponsored factory open ${prepared.channel}`, explorer(relayHash))
+  const tab3 = new TrickleTab({ gatewayUrl: url, channel: prepared.channel, commitmentKey: buyer })
+  await tab3.open()
+  await tab3.buy(16)
+  const closed3 = await tab3.close()
+  assert.ok(closed3.closeTx, 'factory channel settles')
+  log(`factory channel settled`, explorer(closed3.closeTx!))
+
+  // The relay refuses anything else.
+  const bad = await fetch(`${url}/v1/relay`, { method: 'POST', body: JSON.stringify({ func: prepared.func.replace(/.$/, 'A'), auth: [] }) })
+  assert.equal(bad.ok, false)
   console.log('E2E OK')
 } finally {
   httpServer.close()

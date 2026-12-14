@@ -20,7 +20,8 @@
     "test": "npm run test --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "e2e": "npm run e2e -w gateway",
-    "setup": "npm run setup -w gateway --"
+    "setup": "npm run setup -w gateway --",
+    "build:passkey": "npm install --prefix passkey-wallet --legacy-peer-deps --no-audit --no-fund && npm run build --prefix passkey-wallet"
   },
   "devDependencies": {
     "concurrently": "^9.2.0",

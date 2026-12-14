@@ -50,6 +50,10 @@ export type ProviderInfo = {
   channelWasmHash: string
   receipts: string
   vaultWasmHash: string
+  channelFactory: string
+  smartAccount: { accountWasmHash: string; webauthnVerifier: string }
+  /** Account that pays fees for passkey wallets (and the simulation source). */
+  sponsor: string
   network: string
   rpcUrl: string
   networkPassphrase: string

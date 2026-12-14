@@ -8,6 +8,7 @@ import {
   openChannel,
   parseUnits,
   rawPublicKey,
+  tokenBalance,
   type ChatMessage,
   type ProviderInfo,
   type ProviderStats,
@@ -15,6 +16,15 @@ import {
 import { LangContext, initialLang, strings, useT, type Lang } from './i18n'
 import { Odometer } from './Odometer'
 import { createWallet, forgetWallet, fundWallet, getBalances, loadTabs, loadWallet, saveTab, type Balances, type SavedTab } from './wallet'
+import {
+  connectPasskeyWallet,
+  createPasskeyWallet,
+  disconnectPasskey,
+  forgetSession,
+  openTabWithPasskey,
+  restorePasskeyWallet,
+  sessionKey,
+} from './passkey'
 
 const GATEWAY = (import.meta.env.VITE_GATEWAY_URL as string | undefined) ?? 'http://localhost:8787'
 const DEPOSIT = '2'
@@ -92,17 +102,45 @@ export function App() {
 
 type Msg = { role: 'user' | 'assistant'; content: string; note?: 'paused' | 'payment_timeout' | 'channel_empty' }
 
+/** A passkey smart account (default) or a plain browser key (fallback). */
+type Wallet = { kind: 'passkey'; address: string; session: Keypair } | { kind: 'key'; address: string; keypair: Keypair; session: Keypair }
+
+function keyWallet(kp: Keypair): Wallet {
+  return { kind: 'key', address: kp.publicKey(), keypair: kp, session: kp }
+}
+
 function ChatView({ info }: { info: ProviderInfo }) {
   const t = useT()
-  const [wallet, setWallet] = useState<Keypair | null>(loadWallet)
+  const [wallet, setWallet] = useState<Wallet | null>(() => {
+    const kp = loadWallet()
+    return kp ? keyWallet(kp) : null
+  })
+  const [restoring, setRestoring] = useState(!wallet)
   const [bal, setBal] = useState<Balances | null>(null)
   const [saved, setSaved] = useState<SavedTab | null>(() => loadTabs().findLast((x) => !x.settlement) ?? null)
   const [lastSettled, setLastSettled] = useState<SavedTab | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
+  // Restore a passkey wallet silently from its stored session.
+  useEffect(() => {
+    if (wallet) return
+    restorePasskeyWallet(info, GATEWAY)
+      .then((address) => address && setWallet({ kind: 'passkey', address, session: sessionKey() }))
+      .finally(() => setRestoring(false))
+  }, [info]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const refreshBalances = useCallback(async () => {
-    if (wallet) setBal(await getBalances(wallet.publicKey(), info).catch(() => null))
+    if (!wallet) return
+    if (wallet.kind === 'key') return setBal(await getBalances(wallet.address, info).catch(() => null))
+    const tusd = await tokenBalance(
+      new rpc.Server(info.rpcUrl),
+      info.sponsor,
+      info.token.contract,
+      wallet.address,
+      info.networkPassphrase,
+    ).catch(() => 0n)
+    setBal({ exists: true, xlm: '0', tusd: formatUnits(tusd) })
   }, [wallet, info])
   useEffect(() => void refreshBalances(), [refreshBalances])
 
@@ -112,6 +150,7 @@ function ChatView({ info }: { info: ProviderInfo }) {
     try {
       await fn()
     } catch (e) {
+      console.error(e)
       setError((e as Error).message)
     } finally {
       setBusy(null)
@@ -119,39 +158,57 @@ function ChatView({ info }: { info: ProviderInfo }) {
   }
 
   const funded = !!bal?.tusd && Number(bal.tusd) > 0
-  const steps = {
-    wallet: !!wallet,
-    fund: funded || !!saved,
-    tab: !!saved,
-  }
+  const steps = { wallet: !!wallet, fund: funded || !!saved, tab: !!saved }
 
-  const doCreate = () => run('wallet', async () => setWallet(createWallet()))
+  const doCreatePasskey = () =>
+    run('wallet', async () => {
+      const address = await createPasskeyWallet(info, GATEWAY)
+      setWallet({ kind: 'passkey', address, session: sessionKey() })
+    })
+  const doSignIn = () =>
+    run('wallet', async () => {
+      const address = await connectPasskeyWallet(info, GATEWAY)
+      setWallet({ kind: 'passkey', address, session: sessionKey() })
+    })
+  const doCreateKey = () => run('wallet', async () => setWallet(keyWallet(createWallet())))
   const doFund = () =>
     run('fund', async () => {
-      await fundWallet(wallet!, info, GATEWAY)
+      if (wallet!.kind === 'key') await fundWallet(wallet!.keypair, info, GATEWAY)
+      else await faucet(wallet!.address)
       await refreshBalances()
     })
   const doOpen = () =>
     run('tab', async () => {
-      const server = new rpc.Server(info.rpcUrl)
       const amount = parseUnits(DEPOSIT)
-      const { channel, hash } = await openChannel({
-        server,
-        networkPassphrase: info.networkPassphrase,
-        channelWasmHash: info.channelWasmHash,
-        token: info.token.contract,
-        funder: keypairSigner(wallet!),
-        commitmentKey: rawPublicKey(wallet!),
-        provider: info.provider,
-        amount,
-        refundWaitingPeriod: Math.max(info.minRefundWaitingPeriod, 120),
-      })
+      const w = wallet!
+      const { channel, hash } =
+        w.kind === 'passkey'
+          ? await openTabWithPasskey(info, GATEWAY, w.address, amount)
+          : await openChannel({
+              server: new rpc.Server(info.rpcUrl),
+              networkPassphrase: info.networkPassphrase,
+              channelWasmHash: info.channelWasmHash,
+              token: info.token.contract,
+              funder: keypairSigner(w.keypair),
+              commitmentKey: rawPublicKey(w.keypair),
+              provider: info.provider,
+              amount,
+              refundWaitingPeriod: Math.max(info.minRefundWaitingPeriod, 120),
+            })
       const tab: SavedTab = { channel, deposit: amount.toString(), openedAt: Date.now(), openTx: hash }
       saveTab(tab)
       setLastSettled(null)
       setSaved(tab)
       await refreshBalances()
     })
+  const doForget = async () => {
+    if (wallet?.kind === 'passkey') await disconnectPasskey(info, GATEWAY).catch(() => undefined)
+    forgetWallet()
+    forgetSession()
+    setWallet(null)
+    setSaved(null)
+    setBal(null)
+  }
 
   const onSettled = (tab: SavedTab) => {
     saveTab(tab)
@@ -169,12 +226,32 @@ function ChatView({ info }: { info: ProviderInfo }) {
           {lastSettled?.settlement && <Settlement tab={lastSettled} />}
         </div>
         <ol className="steps">
-          <Step n={1} title={t.stepWallet} body={t.stepWalletBody} done={steps.wallet} active={!steps.wallet}>
-            <button className="primary" onClick={doCreate} disabled={!!busy}>
-              {busy === 'wallet' ? t.working : t.stepWalletAction}
-            </button>
+          <Step
+            n={1}
+            title={t.stepWallet}
+            body={wallet?.kind === 'key' ? t.keyWalletBody : t.stepWalletBody}
+            done={steps.wallet}
+            active={!steps.wallet}
+          >
+            <div className="step-actions">
+              <button className="primary" onClick={doCreatePasskey} disabled={!!busy || restoring}>
+                {busy === 'wallet' ? t.working : t.stepWalletAction}
+              </button>
+              <button className="link" onClick={doSignIn} disabled={!!busy || restoring}>
+                {t.signInPasskey}
+              </button>
+              <button className="link" onClick={doCreateKey} disabled={!!busy || restoring}>
+                {t.useBrowserKey}
+              </button>
+            </div>
           </Step>
-          <Step n={2} title={t.stepFund} body={t.stepFundBody} done={steps.fund} active={steps.wallet && !steps.fund}>
+          <Step
+            n={2}
+            title={t.stepFund}
+            body={wallet?.kind === 'key' ? t.stepFundBodyKey : t.stepFundBody}
+            done={steps.fund}
+            active={steps.wallet && !steps.fund}
+          >
             <button className="primary" onClick={doFund} disabled={!!busy || !steps.wallet}>
               {busy === 'fund' ? t.working : t.stepFundAction}
             </button>
@@ -186,14 +263,21 @@ function ChatView({ info }: { info: ProviderInfo }) {
           </Step>
         </ol>
         {error && <p className="banner error">{error}</p>}
-        {wallet && (
-          <WalletLine wallet={wallet} bal={bal} onForget={() => (forgetWallet(), setWallet(null), setSaved(null), setBal(null))} />
-        )}
+        {wallet && <WalletLine wallet={wallet} bal={bal} onForget={doForget} />}
       </section>
     )
   }
 
-  return <TabView key={saved!.channel} info={info} wallet={wallet!} saved={saved!} bal={bal} onSettled={onSettled} />
+  return <TabView key={saved!.channel} info={info} wallet={wallet!} saved={saved!} onSettled={onSettled} />
+}
+
+async function faucet(address: string) {
+  const res = await fetch(`${GATEWAY}/v1/faucet`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ address }),
+  })
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error?.message ?? `Faucet failed (${res.status})`)
 }
 
 function Step(props: { n: number; title: string; body: string; done: boolean; active: boolean; children: React.ReactNode }) {
@@ -212,22 +296,26 @@ function Step(props: { n: number; title: string; body: string; done: boolean; ac
   )
 }
 
-function WalletLine({ wallet, bal, onForget }: { wallet: Keypair; bal: Balances | null; onForget: () => void }) {
+function WalletLine({ wallet, bal, onForget }: { wallet: Wallet; bal: Balances | null; onForget: () => void }) {
   const t = useT()
+  const href =
+    wallet.kind === 'key'
+      ? `https://stellar.expert/explorer/testnet/account/${wallet.address}`
+      : `https://stellar.expert/explorer/testnet/contract/${wallet.address}`
   return (
     <p className="wallet-line">
-      {t.wallet}{' '}
-      <a href={`https://stellar.expert/explorer/testnet/account/${wallet.publicKey()}`} target="_blank" rel="noreferrer">
-        {short(wallet.publicKey())}
+      {wallet.kind === 'passkey' ? t.passkeyWallet : t.wallet}{' '}
+      <a href={href} target="_blank" rel="noreferrer">
+        {short(wallet.address)}
       </a>
       {bal?.exists && (
         <>
           {' '}
-          ({Number(bal.tusd ?? 0).toFixed(2)} TUSD, {Number(bal.xlm).toFixed(1)} XLM)
+          ({Number(bal.tusd ?? 0).toFixed(2)} TUSD{wallet.kind === 'key' ? `, ${Number(bal.xlm).toFixed(1)} XLM` : ''})
         </>
       )}{' '}
       <button className="link" onClick={onForget}>
-        {t.resetWallet}
+        {wallet.kind === 'passkey' ? t.signOut : t.resetWallet}
       </button>
     </p>
   )
@@ -265,7 +353,7 @@ function Settlement({ tab }: { tab: SavedTab }) {
   )
 }
 
-function TabView(props: { info: ProviderInfo; wallet: Keypair; saved: SavedTab; bal: Balances | null; onSettled: (t: SavedTab) => void }) {
+function TabView(props: { info: ProviderInfo; wallet: Wallet; saved: SavedTab; onSettled: (t: SavedTab) => void }) {
   const { info, wallet, saved } = props
   const t = useT()
   const autoPay = useRef(true)
@@ -284,12 +372,12 @@ function TabView(props: { info: ProviderInfo; wallet: Keypair; saved: SavedTab; 
       new TrickleTab({
         gatewayUrl: GATEWAY,
         channel: saved.channel,
-        commitmentKey: wallet,
+        commitmentKey: wallet.session,
         rpcUrl: info.rpcUrl,
         store: localStorageStore(),
         autoPay: () => autoPay.current,
       }),
-    [saved.channel, wallet, info.rpcUrl],
+    [saved.channel, wallet.session, info.rpcUrl],
   )
 
   useEffect(() => {

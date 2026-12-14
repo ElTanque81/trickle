@@ -255,3 +255,79 @@ export function parseUnits(v: string, decimals = 7): bigint {
   const [whole, frac = ''] = v.trim().split('.')
   return BigInt(whole || '0') * 10n ** BigInt(decimals) + BigInt((frac + '0'.repeat(decimals)).slice(0, decimals) || '0')
 }
+
+// ----- Channels for smart accounts (passkey wallets) -----
+
+export type PreparedOpen = {
+  /** The channel address the factory will deploy (deterministic for this salt and funder). */
+  channel: string
+  /** base64 HostFunction for the relayer. */
+  func: string
+  /** base64 SorobanAuthorizationEntry list; entries for the funder still need signing. */
+  auth: string[]
+}
+
+/**
+ * Prepare `channel_factory.open(...)` for a funder that is a contract (a smart
+ * account). Simulation runs from the sponsor's account; the returned auth
+ * entries must be signed by the funder's wallet and then relayed.
+ */
+export async function prepareOpenViaFactory(p: {
+  server: rpc.Server
+  networkPassphrase: string
+  factory: string
+  token: string
+  funder: string
+  commitmentKey: Uint8Array
+  provider: string
+  amount: bigint
+  refundWaitingPeriod: number
+  simulationSource: string
+}): Promise<PreparedOpen> {
+  const op = new Contract(p.factory).call(
+    'open',
+    xdr.ScVal.scvBytes(randomBytes(32) as Buffer),
+    Address.fromString(p.token).toScVal(),
+    Address.fromString(p.funder).toScVal(),
+    xdr.ScVal.scvBytes(p.commitmentKey as Buffer),
+    Address.fromString(p.provider).toScVal(),
+    nativeToScVal(p.amount, { type: 'i128' }),
+    nativeToScVal(p.refundWaitingPeriod, { type: 'u32' }),
+  )
+  const account = await p.server.getAccount(p.simulationSource)
+  const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: p.networkPassphrase })
+    .addOperation(op)
+    .setTimeout(60)
+    .build()
+  const sim = await p.server.simulateTransaction(tx)
+  if (rpc.Api.isSimulationError(sim)) throw new Error(`Opening the channel would fail: ${sim.error}`)
+  const retval = sim.result?.retval
+  if (!retval) throw new Error('Factory simulation returned no channel address')
+  const func = op.body().invokeHostFunctionOp().hostFunction().toXDR('base64')
+  return { channel: Address.fromScVal(retval).toString(), func, auth: (sim.result?.auth ?? []).map((a) => a.toXDR('base64')) }
+}
+
+/** The address that must sign an auth entry, or null for source-account credentials. */
+export function authEntryAddress(entryB64: string): string | null {
+  const creds = xdr.SorobanAuthorizationEntry.fromXDR(entryB64, 'base64').credentials()
+  if (creds.switch().name !== 'sorobanCredentialsAddress') return null
+  return Address.fromScAddress(creds.address().address()).toString()
+}
+
+/** Submit through a smart-account-kit compatible relayer (the gateway's /v1/relay). */
+export async function relaySubmit(relayUrl: string, func: string, auth: string[]): Promise<string> {
+  const res = await fetch(relayUrl, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ func, auth }),
+  })
+  const body = (await res.json().catch(() => ({}))) as { success?: boolean; data?: { hash?: string }; error?: string }
+  if (!body.success || !body.data?.hash) throw new Error(body.error ?? `Relay failed (${res.status})`)
+  return body.data.hash
+}
+
+/** Number of contract calls an auth entry authorizes (its root plus all sub-invocations). */
+export function authInvocationCount(entryB64: string): number {
+  const count = (inv: xdr.SorobanAuthorizedInvocation): number => 1 + inv.subInvocations().reduce((n, s) => n + count(s), 0)
+  return count(xdr.SorobanAuthorizationEntry.fromXDR(entryB64, 'base64').rootInvocation())
+}
