@@ -808,3 +808,8 @@ pre {
   flex-wrap: wrap;
   gap: 0.5rem 1.25rem;
 }
+
+.loading {
+  padding: 3rem 0;
+  color: var(--ink-soft);
+}

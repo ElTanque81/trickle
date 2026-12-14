@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { rpc, type Keypair } from '@stellar/stellar-sdk'
 import {
   TrickleTab,
@@ -89,13 +89,36 @@ export function App() {
         </div>
       </header>
       <main>
-        {down && <p className="banner error">{t.gatewayDown}</p>}
-        {info && route === 'chat' && <ChatView info={info} />}
-        {info && route === 'provider' && <ProviderView info={info} />}
-        {route === 'agents' && <AgentsView info={info} />}
+        <ErrorBoundary message={t.errorPrefix}>
+          {down && <p className="banner error">{t.gatewayDown}</p>}
+          {info && route === 'chat' && <ChatView info={info} />}
+          {info && route === 'provider' && <ProviderView info={info} />}
+          {route === 'agents' && <AgentsView info={info} />}
+        </ErrorBoundary>
       </main>
     </LangContext.Provider>
   )
+}
+
+/** Shows what went wrong instead of a blank page, with a way out. */
+class ErrorBoundary extends Component<{ message: string; children: ReactNode }, { error: Error | null }> {
+  state = { error: null as Error | null }
+  static getDerivedStateFromError(error: Error) {
+    return { error }
+  }
+  render() {
+    if (!this.state.error) return this.props.children
+    return (
+      <div className="banner error" role="alert">
+        <p>
+          {this.props.message}: {this.state.error.message}
+        </p>
+        <button className="link" onClick={() => location.reload()}>
+          Reload
+        </button>
+      </div>
+    )
+  }
 }
 
 // ---------------------------------------------------------------- Chat
@@ -268,7 +291,29 @@ function ChatView({ info }: { info: ProviderInfo }) {
     )
   }
 
-  return <TabView key={saved!.channel} info={info} wallet={wallet!} saved={saved!} onSettled={onSettled} />
+  // A passkey wallet is restored asynchronously after a reload; wait for it.
+  if (!wallet) {
+    if (restoring) return <p className="loading">{t.working}</p>
+    return (
+      <section className="setup">
+        <div className="setup-intro">
+          <h1>{t.tagline}</h1>
+          <p className="lead">{t.reconnect}</p>
+          <div className="step-actions">
+            <button className="primary" onClick={doSignIn} disabled={!!busy}>
+              {busy === 'wallet' ? t.working : t.signInPasskey}
+            </button>
+            <button className="link" onClick={doForget}>
+              {t.resetWallet}
+            </button>
+          </div>
+          {error && <p className="banner error">{error}</p>}
+        </div>
+      </section>
+    )
+  }
+
+  return <TabView key={saved!.channel} info={info} wallet={wallet} saved={saved!} onSettled={onSettled} />
 }
 
 async function faucet(address: string) {
